@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f7f0">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Radical toio ハッカソン｜入場</title>
+  <style>
+    :root { color-scheme: light; font-family: "Hiragino Sans", "Yu Gothic", Meiryo, system-ui, sans-serif; color: #1b211e; background: #f8f7f0; }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 18px; }
+    main { width: min(100%, 520px); border: 1px solid #cbd2c5; border-radius: 22px; padding: clamp(24px, 6vw, 48px); background: #fffef9; box-shadow: 0 5px #dfe3d6; }
+    .event { margin: 0 0 13px; color: #435339; font-size: 13px; font-weight: 750; }
+    .cubes { display: flex; padding: 4px 0 19px; }
+    .cubes i { width: 26px; height: 25px; border-radius: 7px; background: #e1fb78; border: 1px solid #1d2784; transform: rotate(-12deg); }
+    .cubes i + i { margin-left: -5px; background: #2344cb; transform: rotate(11deg); }
+    h1 { font-size: clamp(25px, 6vw, 43px); line-height: 1.22; letter-spacing: -.03em; margin: 0; }
+    h1 span { display: block; }
+    p { margin: 13px 0; line-height: 1.6; }
+    label { display: block; margin: 23px 0 6px; font-size: 14px; font-weight: 750; }
+    input, button { min-height: 46px; border-radius: 8px; font: inherit; }
+    .field { display: flex; flex-wrap: wrap; gap: 8px; }
+    input { width: 100%; flex: 1 1 165px; min-width: 0; border: 1px solid #aab1a7; background: white; color: #1b211e; padding: 8px 12px; }
+    button { border: 1px solid #18349f; background: #2344cb; color: white; padding: 8px 19px; font-weight: 750; cursor: pointer; }
+    button:disabled { opacity: .66; cursor: wait; }
+    :focus-visible { outline: 3px solid #2344cb; outline-offset: 3px; }
+    .status { color: #91252b; font-size: 14px; font-weight: 700; }
+    .status:empty { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="cubes" aria-hidden="true"><i></i><i></i></div>
+    <p class="event">人類のミライへ in NAGAOKA 2026</p>
+    <h1><span>Radical toio</span><span>ハッカソン</span></h1>
+    <p>会場で聞いたパスワードを入れて、ワークショップをひらこう。</p>
+    <form id="entry-form">
+      <label for="access-code">パスワード</label>
+      <div class="field">
+        <input id="access-code" type="password" maxlength="128" autocomplete="off" required>
+        <button id="enter" disabled>ひらく <span aria-hidden="true">→</span></button>
+      </div>
+      <p class="status" id="entry-status" role="status"></p>
+    </form>
+    <noscript><p>教材をひらくには、ブラウザーでJavaScriptを有効にしてください。</p></noscript>
+  </main>
+  <script type="module">
+    const form = document.querySelector("#entry-form");
+    const code = document.querySelector("#access-code");
+    const enter = document.querySelector("#enter");
+    const status = document.querySelector("#entry-status");
+    const encoder = new TextEncoder();
+    const purpose = encoder.encode("radical-toio-workshop:v1");
+    let encrypted;
+
+    async function loadPayload() {
+      const response = await fetch("./workshop.bin", {cache: "no-store", credentials: "omit"});
+      if (!response.ok) throw new Error("教材を読み込めませんでした。通信をたしかめて、もう一度おためしください。");
+      const payload = new Uint8Array(await response.arrayBuffer());
+      if (payload.length <= 44) throw new Error("教材ファイルを読み込めませんでした。");
+      return payload;
+    }
+
+    async function openWorkshop(password, payload) {
+      const base = await crypto.subtle.importKey("raw", password, "PBKDF2", false, ["deriveKey"]);
+      const key = await crypto.subtle.deriveKey(
+        {name: "PBKDF2", hash: "SHA-256", iterations: 600000, salt: payload.subarray(0, 16)},
+        base, {name: "AES-GCM", length: 256}, false, ["decrypt"]
+      );
+      return crypto.subtle.decrypt(
+        {name: "AES-GCM", iv: payload.subarray(16, 28), additionalData: purpose},
+        key, payload.subarray(28)
+      );
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const password = encoder.encode(code.value);
+      status.textContent = "";
+      enter.disabled = true;
+      code.disabled = true;
+      try {
+        try {
+          encrypted ??= await loadPayload();
+        } catch {
+          status.textContent = "教材を読み込めませんでした。通信をたしかめて、もう一度おためしください。";
+          return;
+        }
+        let html;
+        try {
+          html = new TextDecoder().decode(await openWorkshop(password, encrypted));
+        } catch {
+          status.textContent = "パスワードがちがいます。もう一度おためしください。";
+          return;
+        }
+        code.value = "";
+        document.open();
+        document.write(html);
+        document.close();
+      } finally {
+        password.fill(0);
+        if (code.isConnected) {
+          enter.disabled = false;
+          code.disabled = false;
+          code.select();
+        }
+      }
+    });
+    if (window.isSecureContext && globalThis.crypto?.subtle) enter.disabled = false;
+    else status.textContent = "教材のリンクを対応ブラウザーでひらいてください。";
+  </script>
+</body>
+</html>
